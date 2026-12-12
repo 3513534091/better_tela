@@ -70,9 +70,22 @@ ComfyUI's progress bar (`comfy.utils.ProgressBar`, which throttles to 100 ms / 0
 `%` on the node the whole way through a long render. Outside ComfyUI the reporting degrades to a
 no-op, so the render helper still works from a plain script.
 
-**Advanced inputs:** `shift`, `knots` and `spark` are marked `advanced`, so they sit behind the
-node's Advanced toggle — the default view stays short, and the three power-user knobs are one click
-away instead of always occupying space.
+**Advanced inputs:** nine knobs sit behind the node's Advanced toggle so the default view stays
+short — `shift`, `knots`, `spark`, plus the tela 0.5.20 passthroughs below.
+
+| Advanced input | Default | What it does |
+|---|---|---|
+| `window_frames` | 0 = off | renders the clip in constant-VRAM windows of this many frames (snapped to `17n+5`, min 39) instead of one pass — the lever for long clips that would otherwise swap |
+| `spark_reblock_reuse` | `auto` | Spark reblock reuse; `auto` = don't send the key at all |
+| `keyframe_until` | 0 = no limit | how far into the clip the keyframes keep steering before the model is let go |
+| `pins` | empty | keyframe pins, e.g. `f0,none,...`; empty = omit |
+| `crf` | -1 = server default (16) | x264 CRF 0–51; higher = smaller and rougher |
+| `pix_fmt` | `default` | `yuv444p` keeps more chroma than `yuv420p` |
+
+Every one of them has a "leave it alone" default, so nothing silently overrides a server-side
+setting. Measured on this machine (128×96, 5 frames, 1 step): `crf=51` alone cut the file from
+3235 to 1746 bytes, `pix_fmt=yuv444p` alone changed the stream to yuv444p — both effects verified
+independently. `window_frames=39` completed a real windowed render.
 
 ## Node 2 — `Better Tela Save Video`
 

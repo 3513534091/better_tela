@@ -71,6 +71,30 @@
         "name": "Spark 稀疏注意力",
         "tooltip": "auto = 不发送该键，用服务端默认；on/off 强制。"
       },
+      "window_frames": {
+        "name": "分窗帧数",
+        "tooltip": "0 = 关。大于 0 时把片子按此帧数切成常驻显存的窗口逐段渲染（会吸附到 17n+5，最小 39），而不是一次过。长片换出严重时调它。"
+      },
+      "spark_reblock_reuse": {
+        "name": "Spark reblock 复用",
+        "tooltip": "auto = 不发送该键，用服务端默认；on/off 强制。"
+      },
+      "keyframe_until": {
+        "name": "关键帧锁定到",
+        "tooltip": "0 = 不限制。大于 0 时表示片子前多少比例仍受关键帧约束，之后放开。"
+      },
+      "pins": {
+        "name": "关键帧钉住",
+        "tooltip": "可选，如 \"f0,none,...\"。留空 = 不发送。"
+      },
+      "crf": {
+        "name": "CRF 编码质量",
+        "tooltip": "-1 = 交给服务端（默认 16）。0–51 是 x264 的 CRF，越大体积越小、画质越粗。"
+      },
+      "pix_fmt": {
+        "name": "像素格式",
+        "tooltip": "default = 交给服务端。yuv444p 比 yuv420p 保留更多色度，体积更大。"
+      },
       "filename_prefix": {
         "name": "文件名前缀",
         "tooltip": "斜杠会建子目录，自动追加计数，永不覆盖。"

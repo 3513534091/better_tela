@@ -48,6 +48,10 @@ SAMPLERS = ("euler", "lcm", "piflow")
 #: that cannot ever work is worse than not offering it.
 AUDIO_MODES = ("none", "generate")
 SPARK_MODES = ("auto", "on", "off")
+#: tri-state for the 0.5.20 toggles: "auto" means "do not send the key at all",
+#: which is the only honest default when the server-side default is unknown.
+TRISTATE = ("auto", "on", "off")
+PIX_FMTS = ("default", "yuv420p", "yuv444p")
 
 RETRY_BUDGET_S = 30.0
 RETRY_BACKOFF_INITIAL_S = 0.25
@@ -159,11 +163,14 @@ def legal_frame_counts(limit=256):
 def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
                   first_frame_uri=None, last_frame_uri=None, cfg=0.0,
                   prompt_neg="", model=DEFAULT_MODEL, shift="", knots="",
-                  spark="auto"):
+                  spark="auto", window_frames=0, spark_reblock_reuse="auto",
+                  keyframe_until=0.0, pins="", crf=-1, pix_fmt="default"):
     """Assemble the JSON body for ``POST /v1/videos``.
 
     Only keys the server actually understands are emitted -- anything unknown
-    comes back as HTTP 400.
+    comes back as HTTP 400. Every optional key also has a "leave it alone"
+    default (0 / -1 / auto / default / empty), so nothing here silently
+    overrides a server-side setting.
     """
     width, height = validate_geometry(width, height)
 
@@ -180,6 +187,25 @@ def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
         )
     if spark not in SPARK_MODES:
         raise ValueError(f"{DISPLAY_NAME}: spark must be one of {SPARK_MODES}, got {spark!r}")
+    if spark_reblock_reuse not in TRISTATE:
+        raise ValueError(
+            f"{DISPLAY_NAME}: spark_reblock_reuse must be one of {TRISTATE}, "
+            f"got {spark_reblock_reuse!r}"
+        )
+    if pix_fmt not in PIX_FMTS:
+        raise ValueError(
+            f"{DISPLAY_NAME}: pix_fmt must be one of {PIX_FMTS}, got {pix_fmt!r}"
+        )
+    if int(crf) > 51:
+        raise ValueError(f"{DISPLAY_NAME}: crf must be -1..51, got {crf}")
+    window_frames = int(window_frames)
+    if window_frames < 0:
+        raise ValueError(f"{DISPLAY_NAME}: window_frames must be >= 0, got {window_frames}")
+    keyframe_until = float(keyframe_until)
+    if not 0.0 <= keyframe_until <= 1.0:
+        raise ValueError(
+            f"{DISPLAY_NAME}: keyframe_until must be 0..1, got {keyframe_until}"
+        )
 
     payload = {
         "prompt": prompt,
@@ -209,6 +235,24 @@ def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
         payload["spark"] = True
     elif spark == "off":
         payload["spark"] = False
+
+    # --- 0.5.20 passthroughs, all "omit unless asked" --------------------- #
+    if window_frames > 0:
+        # The server snaps this to 17j+5 (minimum 39) and streams the clip in
+        # constant VRAM windows instead of one pass.
+        payload["window_frames"] = window_frames
+    if spark_reblock_reuse == "on":
+        payload["spark_reblock_reuse"] = True
+    elif spark_reblock_reuse == "off":
+        payload["spark_reblock_reuse"] = False
+    if keyframe_until > 0.0:
+        payload["keyframe_until"] = keyframe_until
+    if pins and str(pins).strip():
+        payload["pins"] = str(pins).strip()
+    if int(crf) >= 0:
+        payload["crf"] = int(crf)
+    if pix_fmt != "default":
+        payload["pix_fmt"] = pix_fmt
     return payload
 
 
@@ -268,7 +312,9 @@ def render_first_last_video(prompt, width=512, height=768, frames=22, seed=0,
                             model=DEFAULT_MODEL, shift="12/3", knots="",
                             spark="auto", filename_prefix=DEFAULT_PREFIX,
                             server_url=DEFAULT_SERVER_URL, poll_interval_s=0.5,
-                            timeout_s=1800, progress=None):
+                            timeout_s=1800, progress=None, window_frames=0,
+                            spark_reblock_reuse="auto", keyframe_until=0.0,
+                            pins="", crf=-1, pix_fmt="default"):
     """Queue one FL2VA job, wait for it, save the MP4 and return a result dict."""
     base = (server_url or DEFAULT_SERVER_URL).rstrip("/")
     deadline = time.monotonic() + float(timeout_s)
@@ -278,7 +324,9 @@ def render_first_last_video(prompt, width=512, height=768, frames=22, seed=0,
         first_frame_uri=_tensor_to_data_uri(first_frame),
         last_frame_uri=_tensor_to_data_uri(last_frame),
         cfg=cfg, prompt_neg=prompt_neg, model=model, shift=shift, knots=knots,
-        spark=spark,
+        spark=spark, window_frames=window_frames,
+        spark_reblock_reuse=spark_reblock_reuse, keyframe_until=keyframe_until,
+        pins=pins, crf=crf, pix_fmt=pix_fmt,
     )
     if "first_frame" not in payload and "last_frame" not in payload:
         # Not an error -- FL2VA still does plain text-to-video -- but it is
@@ -370,6 +418,18 @@ _INPUT_HELP = {
                        "is overwritten.",
     "timeout_s": "Cancel the job if it is still running after this; the server-side "
                  "entry is deleted too.",
+    "window_frames": "0 = off. Above 0 the clip is rendered in constant-VRAM windows "
+                     "of this many frames (snapped to 17n+5, minimum 39) instead of one "
+                     "pass -- the lever for long clips that would otherwise swap.",
+    "spark_reblock_reuse": "Spark reblock reuse (tela 0.5.20). auto = do not send the "
+                           "key, leaving the server default alone.",
+    "keyframe_until": "0 = no limit. Above 0, how far into the clip the keyframes keep "
+                      "steering before the model is let go.",
+    "pins": "Optional keyframe pins, e.g. \"f0,none,...\". Empty = omit.",
+    "crf": "-1 leaves it to the server (its default is 16). 0-51 is x264 CRF: higher "
+           "means smaller and rougher.",
+    "pix_fmt": "default = leave it to the server. yuv444p keeps more chroma than "
+               "yuv420p at a larger file size.",
 }
 
 
@@ -423,6 +483,21 @@ def _build_v3_node():
                                     tooltip=_INPUT_HELP["knots"]),
                     io.Combo.Input("spark", options=list(SPARK_MODES), default="auto", **adv,
                                    tooltip=_INPUT_HELP["spark"]),
+                    # --- 0.5.20 passthroughs (all advanced) ------------------ #
+                    io.Int.Input("window_frames", default=0, min=0, max=1024, step=1, **adv,
+                                 tooltip=_INPUT_HELP["window_frames"]),
+                    io.Combo.Input("spark_reblock_reuse", options=list(TRISTATE),
+                                   default="auto", **adv,
+                                   tooltip=_INPUT_HELP["spark_reblock_reuse"]),
+                    io.Float.Input("keyframe_until", default=0.0, min=0.0, max=1.0,
+                                   step=0.01, **adv,
+                                   tooltip=_INPUT_HELP["keyframe_until"]),
+                    io.String.Input("pins", default="", **adv,
+                                    tooltip=_INPUT_HELP["pins"]),
+                    io.Int.Input("crf", default=-1, min=-1, max=51, step=1, **adv,
+                                 tooltip=_INPUT_HELP["crf"]),
+                    io.Combo.Input("pix_fmt", options=list(PIX_FMTS), default="default", **adv,
+                                   tooltip=_INPUT_HELP["pix_fmt"]),
                     io.String.Input("filename_prefix", default=DEFAULT_PREFIX, **opt,
                                     tooltip=_INPUT_HELP["filename_prefix"]),
                     io.Float.Input("poll_interval_s", default=0.5, min=0.1, max=10.0,
@@ -439,6 +514,8 @@ def _build_v3_node():
                     frames=22, seed=0, steps=6, cfg=0.0, sampler="euler", audio="none",
                     first_frame=None, last_frame=None, prompt_neg="",
                     model=DEFAULT_MODEL, shift="12/3", knots="", spark="auto",
+                    window_frames=0, spark_reblock_reuse="auto", keyframe_until=0.0,
+                    pins="", crf=-1, pix_fmt="default",
                     filename_prefix=DEFAULT_PREFIX, poll_interval_s=0.5, timeout_s=1800):
             bar = _TelaProgress()
             res = render_first_last_video(
@@ -446,6 +523,8 @@ def _build_v3_node():
                 steps=steps, cfg=cfg, sampler=sampler, audio=audio,
                 first_frame=first_frame, last_frame=last_frame, prompt_neg=prompt_neg,
                 model=model, shift=shift, knots=knots, spark=spark,
+                window_frames=window_frames, spark_reblock_reuse=spark_reblock_reuse,
+                keyframe_until=keyframe_until, pins=pins, crf=crf, pix_fmt=pix_fmt,
                 filename_prefix=filename_prefix, server_url=server_url,
                 poll_interval_s=poll_interval_s, timeout_s=timeout_s,
                 progress=bar,
@@ -488,6 +567,13 @@ class TelaFirstLastFrameVideoLegacy:
                 "shift": ("STRING", {"default": "12/3", "advanced": True}),
                 "knots": ("STRING", {"default": "", "advanced": True}),
                 "spark": (list(SPARK_MODES), {"default": "auto", "advanced": True}),
+                "window_frames": ("INT", {"default": 0, "min": 0, "max": 1024, "advanced": True}),
+                "spark_reblock_reuse": (list(TRISTATE), {"default": "auto", "advanced": True}),
+                "keyframe_until": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 1.0,
+                                             "step": 0.01, "advanced": True}),
+                "pins": ("STRING", {"default": "", "advanced": True}),
+                "crf": ("INT", {"default": -1, "min": -1, "max": 51, "advanced": True}),
+                "pix_fmt": (list(PIX_FMTS), {"default": "default", "advanced": True}),
                 "filename_prefix": ("STRING", {"default": DEFAULT_PREFIX}),
                 "poll_interval_s": ("FLOAT", {"default": 0.5, "min": 0.1, "max": 10.0, "step": 0.1}),
                 "timeout_s": ("INT", {"default": 1800, "min": 30, "max": 86400}),
@@ -504,6 +590,8 @@ class TelaFirstLastFrameVideoLegacy:
                frames=22, seed=0, steps=6, cfg=0.0, sampler="euler", audio="none",
                first_frame=None, last_frame=None, prompt_neg="",
                model=DEFAULT_MODEL, shift="12/3", knots="", spark="auto",
+               window_frames=0, spark_reblock_reuse="auto", keyframe_until=0.0,
+               pins="", crf=-1, pix_fmt="default",
                filename_prefix=DEFAULT_PREFIX, poll_interval_s=0.5, timeout_s=1800):
         bar = _TelaProgress()
         res = render_first_last_video(
@@ -511,6 +599,8 @@ class TelaFirstLastFrameVideoLegacy:
             steps=steps, cfg=cfg, sampler=sampler, audio=audio,
             first_frame=first_frame, last_frame=last_frame, prompt_neg=prompt_neg,
             model=model, shift=shift, knots=knots, spark=spark,
+            window_frames=window_frames, spark_reblock_reuse=spark_reblock_reuse,
+            keyframe_until=keyframe_until, pins=pins, crf=crf, pix_fmt=pix_fmt,
             filename_prefix=filename_prefix, server_url=server_url,
             poll_interval_s=poll_interval_s, timeout_s=timeout_s,
             progress=bar,

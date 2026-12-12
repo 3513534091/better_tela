@@ -53,6 +53,30 @@
       "spark": {
         "tooltip": "Spark sparse attention: auto = leave the server default alone."
       },
+      "window_frames": {
+        "name": "window_frames",
+        "tooltip": "0 = off. Above 0 the clip renders in constant-VRAM windows of this many frames (snapped to 17n+5, minimum 39) instead of one pass -- the lever for clips that would otherwise swap."
+      },
+      "spark_reblock_reuse": {
+        "name": "spark_reblock_reuse",
+        "tooltip": "Spark reblock reuse. auto = do not send the key at all, leaving the server default alone."
+      },
+      "keyframe_until": {
+        "name": "keyframe_until",
+        "tooltip": "0 = no limit. Above 0, how far into the clip the keyframes keep steering before the model is let go."
+      },
+      "pins": {
+        "name": "pins",
+        "tooltip": "Optional keyframe pins, e.g. \"f0,none,...\". Empty = omit."
+      },
+      "crf": {
+        "name": "crf",
+        "tooltip": "-1 leaves it to the server (its default is 16). 0-51 is x264 CRF: higher means smaller and rougher."
+      },
+      "pix_fmt": {
+        "name": "pix_fmt",
+        "tooltip": "default = leave it to the server. yuv444p keeps more chroma than yuv420p at a larger file size."
+      },
       "filename_prefix": {
         "tooltip": "Slash makes a subfolder; a counter is appended and nothing is overwritten."
       },
