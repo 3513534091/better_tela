@@ -85,7 +85,9 @@ short — `shift`, `knots`, `spark`, plus the tela 0.5.20 passthroughs below.
 Every one of them has a "leave it alone" default, so nothing silently overrides a server-side
 setting. Measured on this machine (128×96, 5 frames, 1 step): `crf=51` alone cut the file from
 3235 to 1746 bytes, `pix_fmt=yuv444p` alone changed the stream to yuv444p — both effects verified
-independently. `window_frames=39` completed a real windowed render.
+independently. `window_frames=39` was accepted and rendered 39 frames end to end, but 39 frames is a
+single window, so the **multi-window** path is still unverified: proving it needs a long clip plus
+`window_overlap`/`window_blend`, which are not exposed here yet.
 
 ## Node 2 — `Better Tela Save Video`
 
