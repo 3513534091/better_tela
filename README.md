@@ -4,11 +4,13 @@
 > the installation folder and the ComfyUI category follow the new name. The save node's id stays
 > `TelaSaveVideo`, so workflows built against `tela_plus` keep loading unchanged.
 
-Two small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
+Three small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
 
 1. **render a video from a first and/or last frame** — the pair `tela serve` has accepted since 0.5.18
    but which no ComfyUI node exposes;
-2. **file a finished render away** into `output/` with a preview — without decoding it.
+2. **file a finished render away** into `output/` with a preview — without decoding it;
+3. **turn a duration in seconds into a frame count** — tela renders at 24 fps and only accepts
+   `17*n+5` frames (5, 22, 39, 56, 73, 90, 107, 124, …).
 
 ## Why
 
@@ -102,16 +104,40 @@ ComfyUI UI straight from the node.
 - **`move`** — take the file away. Useful when the render went to `%TEMP%` and you only want the
   archived copy.
 
+## Node 3 — `视频时长` (`TelaVideoDuration` → `frames: INT`)
+
+One input, one output.
+
+| | |
+|---|---|
+| `seconds` (FLOAT, default 5.0) | requested clip length in seconds |
+| `frames` (INT) | the smallest legal `17*n+5` frame count whose running time (at 24 fps) is **at least** `seconds` |
+
+| seconds | frames | actual |
+|---|---|---|
+| 0.1 / 0.2 | 5 | 0.21 s |
+| 0.5 | 22 | 0.92 s |
+| 1 | 39 | 1.63 s |
+| 3 | 73 | 3.04 s |
+| 5 | 124 | 5.17 s |
+| 10 | 243 | 10.13 s |
+| 15 | 362 | 15.08 s |
+
+Wire `frames` into the first/last-frame node's `frames` input. It rounds **up** because tela would
+round up anyway — asking for 5 s gives 124 frames (5.17 s), not 120 (there is no 120; 107 is 4.46 s).
+A request shorter than the minimum clip still returns 5 frames. Invalid input (<= 0) raises.
+The Chinese UI shows this node as `视频时长`.
+
 ## Install
 
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/3513534091/better_tela.git
 ```
-Restart ComfyUI. There is no `pip install` step: both nodes use only the standard library, plus the
-`numpy` / `PIL` / `torch` that ComfyUI already ships.
+Restart ComfyUI. There is no `pip install` step: all three nodes use only the standard library, plus
+the `numpy` / `PIL` / `torch` that ComfyUI already ships.
 
-`tela serve` must be running for both nodes:
+`tela serve` must be running for the render and save nodes (the duration node is pure arithmetic):
 
 ```bash
 tela serve --models D:\AI\Tela --checkpoint minimax-h3-ref2va-nvfp4.safetensors \

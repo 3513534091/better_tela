@@ -83,5 +83,20 @@
         "tooltip": "copy = 复制；hardlink = 同卷硬链接（零字节开销，跨卷自动退回复制）；move = 移走。"
       }
     }
+  },
+  "TelaVideoDuration": {
+    "display_name": "视频时长",
+    "description": "把秒数换算成 tela 的合法帧数（17n+5，24 fps）：返回不短于所填秒数的最小合法帧数。例：5 秒 → 124 帧（5.17 秒）。",
+    "inputs": {
+      "seconds": {
+        "name": "时长（秒）",
+        "tooltip": "想要的片子长度（秒）。tela 固定 24 fps。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "tela 合法的帧数（17n+5），实际时长不短于所填秒数。"
+      }
+    }
   }
 }
