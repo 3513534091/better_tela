@@ -159,17 +159,17 @@ TelaVideoRender.video_path ──▶ Better Tela Save Video ──▶ output/tel
 
 ## Localisation
 
-Every label and tooltip has a locale file, one folder per language:
+Only a **Chinese** locale ships (`locales/zh/nodeDefs.json`). When the UI language is 中文 the node
+name, description and socket labels/tooltips come from there; for any other UI language the default
+English text in the Python schema is shown, so there is no `locales/en`:
 
 ```
 better_tela/
   locales/
-    en/nodeDefs.json   ← { "<NodeType>": { display_name, description, inputs: { <id>: {name, tooltip} } } }
-    zh/nodeDefs.json
+    zh/nodeDefs.json   ← { "<NodeType>": { display_name, description, inputs: { <id>: {name, tooltip} } } }
 ```
 
-The UI language decides which one wins; missing keys fall back to English, so a partial translation
-is fine. This is a plain core feature: `server.py` serves everything under `custom_nodes/*/locales/*/`
+This is a plain core feature: `server.py` serves everything under `custom_nodes/*/locales/*/`
 at `/i18n` and the frontend merges it over its built-in strings.
 
 **What actually gets translated, and what cannot be.** The node name, the node description and the
