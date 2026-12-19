@@ -98,5 +98,15 @@
         "tooltip": "tela 合法的帧数（17n+5），实际时长不短于所填秒数。"
       }
     }
+  },
+  "TelaFreeVRAM": {
+    "display_name": "释放 tela 显存",
+    "description": "节点上有一个「释放显存」按钮（和其他节点不一样，不用排队）。按下后调用 tela 的 /free 归还显存。如果 tela 正在跑视频（有进行中或排队的任务），会报错、不释放。",
+    "inputs": {
+      "server_url": {
+        "name": "服务地址",
+        "tooltip": "tela serve 的地址，默认 http://127.0.0.1:8765。"
+      }
+    }
   }
 }

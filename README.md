@@ -4,13 +4,14 @@
 > the installation folder and the ComfyUI category follow the new name. The save node's id stays
 > `TelaSaveVideo`, so workflows built against `tela_plus` keep loading unchanged.
 
-Three small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
+Four small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
 
 1. **render a video from a first and/or last frame** — the pair `tela serve` has accepted since 0.5.18
    but which no ComfyUI node exposes;
 2. **file a finished render away** into `output/` with a preview — without decoding it;
 3. **turn a duration in seconds into a frame count** — tela renders at 24 fps and only accepts
-   `17*n+5` frames (5, 22, 39, 56, 73, 90, 107, 124, …).
+   `17*n+5` frames (5, 22, 39, 56, 73, 90, 107, 124, …);
+4. **release tela's VRAM with a button** — refuses while a job is rendering.
 
 ## Why
 
@@ -128,13 +129,35 @@ round up anyway — asking for 5 s gives 124 frames (5.17 s), not 120 (there is 
 A request shorter than the minimum clip still returns 5 frames. Invalid input (<= 0) raises.
 The Chinese UI shows this node as `视频时长`.
 
+## Node 4 — `释放 tela 显存` (`TelaFreeVRAM`, a button node)
+
+A node that is **not** driven by the queue. `web/free_vram.js` (served through `WEB_DIRECTORY`)
+adds a **「释放显存」** button to it. Pressing it calls `POST /better_tela/free_vram` on ComfyUI
+itself, which:
+
+1. GETs tela's `/health` — if `jobs_in_progress` or `jobs_queued` is non-zero (or `/v1/videos`
+   still lists a queued / in_progress job) → **409 error**, nothing is freed;
+2. otherwise POSTs tela's `/free` and returns its JSON (`vram_free_mb`, …).
+
+A busy tela shows a red toast such as `释放失败：tela 正在跑视频（进行中 1，排队 0）——等它跑完再释放显存`;
+an idle one shows `已释放 tela 显存 · 当前空闲 11038 MB`.
+
+| | |
+|---|---|
+| input `server_url` | `http://127.0.0.1:8765` |
+| button | 释放显存 (calls the route directly, no prompt queued) |
+| queued via Queue Prompt | does nothing on purpose — the button is the only trigger |
+
+The route is registered when the package loads (`tela_free_vram.py`, only when running inside
+ComfyUI); the pure helper `free_tela_vram()` raises `TelaBusyError` on a busy server.
+
 ## Install
 
 ```bash
 cd ComfyUI/custom_nodes
 git clone https://github.com/3513534091/better_tela.git
 ```
-Restart ComfyUI. There is no `pip install` step: all three nodes use only the standard library, plus
+Restart ComfyUI. There is no `pip install` step: all four nodes use only the standard library, plus
 the `numpy` / `PIL` / `torch` that ComfyUI already ships.
 
 `tela serve` must be running for the render and save nodes (the duration node is pure arithmetic):

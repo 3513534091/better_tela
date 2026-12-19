@@ -10,10 +10,17 @@ from .tela_video_duration import (
     NODE_CLASS_MAPPINGS as _DUR_CLASSES,
     NODE_DISPLAY_NAME_MAPPINGS as _DUR_NAMES,
 )
+from .tela_free_vram import (
+    NODE_CLASS_MAPPINGS as _FREE_CLASSES,
+    NODE_DISPLAY_NAME_MAPPINGS as _FREE_NAMES,
+)
 
-#: better_tela is three nodes: render from a first/last frame, file a finished
-#: render away, and turn seconds into a legal frame count.
-NODE_CLASS_MAPPINGS = {**_SAVE_CLASSES, **_FL2V_CLASSES, **_DUR_CLASSES}
-NODE_DISPLAY_NAME_MAPPINGS = {**_SAVE_NAMES, **_FL2V_NAMES, **_DUR_NAMES}
+#: better_tela nodes: render from a first/last frame, file a finished render
+#: away, turn seconds into a legal frame count, and a button that frees tela's VRAM.
+NODE_CLASS_MAPPINGS = {**_SAVE_CLASSES, **_FL2V_CLASSES, **_DUR_CLASSES, **_FREE_CLASSES}
+NODE_DISPLAY_NAME_MAPPINGS = {**_SAVE_NAMES, **_FL2V_NAMES, **_DUR_NAMES, **_FREE_NAMES}
 
-__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
+#: serves web/free_vram.js (the "释放显存" button for TelaFreeVRAM)
+WEB_DIRECTORY = "./web"
+
+__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "WEB_DIRECTORY"]
