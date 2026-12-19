@@ -16,7 +16,10 @@ import json
 import urllib.error
 import urllib.request
 
-NODE_ID = "TelaFreeVRAM"
+#: NOT "TelaFreeVRAM": tela's official ComfyUI pack already registers that id
+#: (its own VRAM-free node). Registering the same key loses the race and our
+#: node silently never appears -- the official one overwrites it.
+NODE_ID = "BetterTelaFreeVRAM"
 DISPLAY_NAME = "Free tela VRAM"
 NODE_CATEGORY = "better_tela"
 DEFAULT_SERVER_URL = "http://127.0.0.1:8765"

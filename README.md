@@ -140,7 +140,10 @@ round up anyway — asking for 5 s gives 124 frames (5.17 s), not 120 (there is 
 A request shorter than the minimum clip still returns 5 frames. Invalid input (<= 0) raises.
 The Chinese UI shows this node as `视频时长`.
 
-## Node 4 — `释放 tela 显存` (`TelaFreeVRAM`, a button node)
+## Node 4 — `释放 tela 显存` (`BetterTelaFreeVRAM`, a button node)
+
+> The id is `BetterTelaFreeVRAM`, not `TelaFreeVRAM`: tela's official pack already registers
+> `TelaFreeVRAM`, so sharing the id meant the official node overwrote ours.
 
 A node that is **not** driven by the queue. `web/free_vram.js` (served through `WEB_DIRECTORY`)
 adds a **「释放显存」** button to it. Pressing it calls `POST /better_tela/free_vram` on ComfyUI

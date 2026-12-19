@@ -99,7 +99,7 @@
       }
     }
   },
-  "TelaFreeVRAM": {
+  "BetterTelaFreeVRAM": {
     "display_name": "释放 tela 显存",
     "description": "节点上有一个「释放显存」按钮（和其他节点不一样，不用排队）。按下后调用 tela 的 /free 归还显存。如果 tela 正在跑视频（有进行中或排队的任务），会报错、不释放。",
     "inputs": {

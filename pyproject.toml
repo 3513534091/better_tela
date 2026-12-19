@@ -1,6 +1,6 @@
 [project]
 name = "better_tela"
-version = "0.12.2"
+version = "0.12.3"
 description = "Save tela serve videos into ComfyUI's output folder without decoding them"
 license = { text = "MIT" }
 requires-python = ">=3.9"

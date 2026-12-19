@@ -5,7 +5,7 @@
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
-const NODE_TYPE = "TelaFreeVRAM";
+const NODE_TYPE = "BetterTelaFreeVRAM";
 const BUTTON_LABEL = "释放显存";
 const DEFAULT_SERVER = "http://127.0.0.1:8765";
 const ROUTE = "/better_tela/free_vram";
