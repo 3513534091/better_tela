@@ -57,7 +57,7 @@
       },
       "lora": {
         "name": "LoRA",
-        "tooltip": "按请求使用 LoRA（tela 0.5.23+）。留空 = 保持服务端启动时的状态；填 none = 卸载；否则写 <文件.safetensors>[:强度[:branch|fold|ref]]。节点会先发 lora=none 再发 lora=<值>。"
+        "tooltip": "按请求使用 LoRA（tela 0.5.23+）。纯插槽：接「加载 LoRA（Better Tela）」节点的输出。不接 = 保持服务端启动时的状态。节点会先发 lora=none 再发 lora=<值>。"
       }
     },
     "outputs": {
@@ -106,6 +106,29 @@
       "server_url": {
         "name": "服务地址",
         "tooltip": "tela serve 的地址，默认 http://127.0.0.1:8765。"
+      }
+    }
+  },
+  "BetterTelaLoraLoader": {
+    "display_name": "加载 LoRA（Better Tela）",
+    "description": "从 ComfyUI 的 LoRA 列表里选一个，硬链接（同盘零额外占用）或复制到 tela 的 loras 目录，输出给「首尾帧视频」节点 lora 输入的标识符。tela 的 HTTP 只收裸文件名（不能带路径）；NVFP4 基座请用 branch。",
+    "inputs": {
+      "lora_name": {
+        "name": "LoRA",
+        "tooltip": "ComfyUI 的 loras 目录里的文件。只有 MiniMax-H3 的 LoRA 能被 tela 加载；SD/Wan 等其他家族的不认。"
+      },
+      "strength": {
+        "name": "强度",
+        "tooltip": "LoRA 强度，默认 1.0。"
+      },
+      "mode": {
+        "name": "应用模式",
+        "tooltip": "branch（默认，NVFP4/INT4 基座必须）/ fold（仅 INT8/BF16 基座）/ ref（CodecOPSD 参考行 LoRA）。"
+      }
+    },
+    "outputs": {
+      "0": {
+        "tooltip": "<文件名>:<强度>:<模式>，接「首尾帧视频」的 lora 输入。"
       }
     }
   }

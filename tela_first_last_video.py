@@ -514,10 +514,9 @@ _INPUT_HELP = {
                   "the same image in both = a seamless loop, but the picture will "
                   "barely move.",
     "prompt_neg": "Negative prompt. The JSON key is `prompt_neg`, not `negative_prompt`.",
-    "lora": "Per-request LoRA (tela 0.5.23+). Leave empty to keep the server's "
-            "startup state. \"none\" unloads it. Otherwise give spec "
-            "<file.safetensors>[:strength[:branch|fold|ref]] -- the node sends "
-            "lora=none first, then lora=<spec>.",
+    "lora": "Per-request LoRA (tela 0.5.23+), socket only -- connect the output of "
+            "'Load LoRA (Better Tela)' here. Empty/unconnected = keep the server's "
+            "startup state. The node sends lora=none first, then lora=<spec>.",
 }
 
 
@@ -567,7 +566,7 @@ def _build_v3_node():
                                    tooltip=_INPUT_HELP["last_frame"]),
                     io.String.Input("prompt_neg", multiline=True, default="", **opt,
                                     tooltip=_INPUT_HELP["prompt_neg"]),
-                    io.String.Input("lora", default="", **opt,
+                    io.String.Input("lora", default="", **opt, force_input=True,
                                     tooltip=_INPUT_HELP["lora"]),
                 ],
                 outputs=[io.String.Output("video_path", display_name="video_path",
@@ -622,7 +621,7 @@ class TelaFirstLastFrameVideoLegacy:
                 "first_frame": ("IMAGE",),
                 "last_frame": ("IMAGE",),
                 "prompt_neg": ("STRING", {"multiline": True, "default": ""}),
-                "lora": ("STRING", {"default": ""}),
+                "lora": ("STRING", {"default": "", "forceInput": True}),
             },
         }
 

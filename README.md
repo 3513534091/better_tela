@@ -4,14 +4,16 @@
 > the installation folder and the ComfyUI category follow the new name. The save node's id stays
 > `TelaSaveVideo`, so workflows built against `tela_plus` keep loading unchanged.
 
-Four small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
+Five small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
 
 1. **render a video from a first and/or last frame** — the pair `tela serve` has accepted since 0.5.18
    but which no ComfyUI node exposes;
 2. **file a finished render away** into `output/` with a preview — without decoding it;
 3. **turn a duration in seconds into a frame count** — tela renders at 24 fps and only accepts
    `17*n+5` frames (5, 22, 39, 56, 73, 90, 107, 124, …);
-4. **release tela's VRAM with a button** — refuses while a job is rendering.
+4. **release tela's VRAM with a button** — refuses while a job is rendering;
+5. **load a ComfyUI LoRA into tela** — hard-links it into tela's loras dir, outputs the spec for the
+   first/last-frame node's `lora` socket.
 
 ## Why
 
@@ -58,7 +60,7 @@ different feature: they preserve identity or material and leave the composition 
 | `audio` | `none` | `none` (silent) or `generate` (synthesise a track). **`forced` is not offered**: it means "reuse the sound inside the input clip", and two still frames carry no sound |
 | `first_frame` / `last_frame` | — | IMAGE; encoded to PNG data URI for you |
 | `prompt_neg` | — | negative prompt; sent as `prompt_neg` |
-| `lora` | empty | per-request LoRA (tela 0.5.23+). Empty = keep the server's startup state; `none` unloads it; otherwise `<file.safetensors>[:strength[:branch\|fold\|ref]]`. The node sends `options: ["lora=none", "lora=<spec>"]` |
+| `lora` | empty | **socket only** — connect the output of `Load LoRA (Better Tela)`. Unconnected = keep the server's startup state. The node sends `options: ["lora=none", "lora=<spec>"]` |
 
 **Fixed, not inputs:** the model is always `minimax-h3-fl2va-nvfp4.safetensors` (the node description
 says so); the file prefix is `better_tela/fl2v`, poll interval 0.5 s, timeout 1800 s. Everything
@@ -164,6 +166,27 @@ an idle one shows `已释放 tela 显存 · 当前空闲 11038 MB`.
 
 The route is registered when the package loads (`tela_free_vram.py`, only when running inside
 ComfyUI); the pure helper `free_tela_vram()` raises `TelaBusyError` on a busy server.
+
+## Node 5 — `加载 LoRA（Better Tela）` (`BetterTelaLoraLoader` → `lora: STRING`)
+
+tela's HTTP API only takes a **bare model identifier** for a LoRA — any path separator is
+rejected (`"'lora' must be a bare model identifier without path separators"`) — and then looks it
+up in `<models>/loras` (here `D:\AI\Tela\loras`). ComfyUI keeps its LoRAs elsewhere
+(`D:\AI\AIGC_Models\loras`, …). This node bridges the two.
+
+| input | default | notes |
+|---|---|---|
+| `lora_name` | first of ComfyUI's lora list | populated from `folder_paths.get_filename_list("loras")` |
+| `strength` | 1.0 | 0–5 |
+| `mode` | `branch` | `branch` is required for INT4/NVFP4 checkpoints like ours; `fold` only for INT8/BF16 bases; `ref` is the CodecOPSD reference-row LoRA |
+
+When the graph runs it **hard-links** the chosen file into `D:\AI\Tela\loras\` (same volume, zero
+extra bytes — `nlink` becomes 2) or copies it across volumes, then outputs
+`<name>:<strength>:<mode>` for the first/last-frame node's `lora` socket.
+
+Only MiniMax-H3 LoRAs work with tela (SD/Wan/… LoRAs are different architectures — they will list
+but tela cannot use them). On this machine `minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors`
+is present and is the one the 0.5.25 under-denoise warning asks for.
 
 ## Install
 
