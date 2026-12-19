@@ -29,6 +29,7 @@ import json
 import os
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from .tela_save_video import _next_target, _preview_payload
@@ -36,6 +37,18 @@ from .tela_save_video import _next_target, _preview_payload
 NODE_ID = "TelaFirstLastFrameVideo"
 DISPLAY_NAME = "Better Tela First/Last Frame Video"
 NODE_CATEGORY = "better_tela"
+
+#: urllib honours the Windows system proxy (e.g. 127.0.0.1:10808 from a local VPN
+#: client). If that VPN is switched off while the proxy setting lingers, requests
+#: to 127.0.0.1:8765 get routed through the dead proxy and fail with WinError 10061.
+#: Loopback calls must never go through a proxy -- the official tela nodes build a
+#: no-proxy opener for exactly this reason.
+_NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def _is_loopback_url(url):
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
 
 #: ``tela serve`` on this machine listens on 8765; upstream's default is 8080.
 DEFAULT_SERVER_URL = "http://127.0.0.1:8765"
@@ -86,8 +99,10 @@ def _http_request(url, method="GET", body=None, content_type=None, timeout=900,
     delay_s = RETRY_BACKOFF_INITIAL_S
     while True:
         req = urllib.request.Request(url, data=body, headers=headers, method=method)
+        # loopback must ignore the system proxy (dead VPN -> WinError 10061)
+        opener = _NO_PROXY_OPENER.open if _is_loopback_url(url) else urllib.request.urlopen
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
+            with opener(req, timeout=timeout) as resp:
                 return resp.status, resp.read()
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")

@@ -85,6 +85,10 @@ until `timeout_s` instead of failing the node and orphaning the job. If the serv
 gone the node fails at `timeout_s` with a message pointing at
 `%TEMP%\tela_serve_*\vid_<job_id>.mp4`.
 
+Loopback requests (127.0.0.1 / localhost / ::1) are sent through an explicit **no-proxy opener**, so
+a system proxy left pointing at a closed VPN port can never swallow them. (With the registry's
+`ProxyOverride` containing `127.*`, urllib would normally bypass anyway — this just makes it certain.)
+
 ## Node 2 — `Better Tela Save Video`
 
 Category `better_tela`. `TelaVideoRender` hands back a plain **string** holding the path of a
