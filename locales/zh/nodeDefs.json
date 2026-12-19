@@ -1,7 +1,7 @@
 {
   "TelaFirstLastFrameVideo": {
     "display_name": "Better Tela 首尾帧视频",
-    "description": "用首帧和/或尾帧，通过常驻的 tela serve 渲染视频，保存到 output 目录并出预览。补上官方节点缺失的首尾帧能力。",
+    "description": "用首帧和/或尾帧，通过常驻的 tela serve 渲染视频，保存到 output 目录并出预览。模型固定为 FL2VA：minimax-h3-fl2va-nvfp4.safetensors（始终发送，不是输入项）。其他模型或高级选项请用官方 Tela 节点。",
     "inputs": {
       "server_url": {
         "name": "服务地址",
@@ -37,7 +37,7 @@
       },
       "sampler": {
         "name": "采样器",
-        "tooltip": "euler / lcm / piflow。CLI 还有 dpmpp 等更多，但 HTTP 只收这三种。"
+        "tooltip": "euler（默认），或 tela 0.5.25 HTTP 接受的另外九种：lcm、piflow、res_multistep、res_2s、er_sde、euler_ancestral、dpmpp_2m、dpmpp_2m_sde、dpmpp_3m_sde。"
       },
       "audio": {
         "name": "音频",
@@ -55,85 +55,9 @@
         "name": "负向提示词",
         "tooltip": "服务端认的键是 prompt_neg，不是 negative_prompt。"
       },
-      "model": {
-        "name": "主模型",
-        "tooltip": "首尾帧必须用 FL2VA 主模型。按请求切换会重载权重，首次约 3–4 秒。"
-      },
-      "shift": {
-        "name": "Shift",
-        "tooltip": "格式是 \"12/3\"（视频/音频）。传数字会 400。"
-      },
-      "knots": {
-        "name": "Knots",
-        "tooltip": "手工指定采样节点曲线，如 1.0,0.9,0.7,0.4,0.0。留空 = 自动。"
-      },
-      "spark": {
-        "name": "Spark 稀疏注意力",
-        "tooltip": "auto = 不发送该键，用服务端默认；on/off 强制。"
-      },
-      "window_frames": {
-        "name": "分窗帧数",
-        "tooltip": "0 = 关。大于 0 时把片子按此帧数切成常驻显存的窗口逐段渲染（会吸附到 17n+5，最小 39），而不是一次过。长片换出严重时调它。"
-      },
-      "spark_reblock_reuse": {
-        "name": "Spark reblock 复用",
-        "tooltip": "auto = 不发送该键，用服务端默认；on/off 强制。"
-      },
-      "keyframe_until": {
-        "name": "关键帧锁定到",
-        "tooltip": "0 = 不限制。大于 0 时表示片子前多少比例仍受关键帧约束，之后放开。"
-      },
-      "pins": {
-        "name": "关键帧钉住",
-        "tooltip": "可选，如 \"f0,none,...\"。留空 = 不发送。"
-      },
-      "crf": {
-        "name": "CRF 编码质量",
-        "tooltip": "-1 = 交给服务端（默认 16）。0–51 是 x264 的 CRF，越大体积越小、画质越粗。"
-      },
-      "pix_fmt": {
-        "name": "像素格式",
-        "tooltip": "default = 交给服务端。yuv444p 比 yuv420p 保留更多色度，体积更大。"
-      },
-      "filename_prefix": {
-        "name": "文件名前缀",
-        "tooltip": "斜杠会建子目录，自动追加计数，永不覆盖。"
-      },
-      "poll_interval_s": {
-        "name": "轮询间隔",
-        "tooltip": "秒。它同时也是进度条的刷新粒度。"
-      },
-      "timeout_s": {
-        "name": "超时",
-        "tooltip": "超过这个时间就取消任务，服务端上的那条也会一起删掉。"
-      },
       "lora": {
         "name": "LoRA",
         "tooltip": "按请求使用 LoRA（tela 0.5.23+）。留空 = 保持服务端启动时的状态；填 none = 卸载；否则写 <文件.safetensors>[:强度[:branch|fold|ref]]。节点会先发 lora=none 再发 lora=<值>。"
-      },
-      "extra_options": {
-        "name": "额外 options",
-        "tooltip": "原样透传的 options 行，每行一条（如 lora=... 或 step-cache=tea），最终作为 JSON 的 options 数组。"
-      },
-      "window_overlap": {
-        "name": "分窗重叠帧",
-        "tooltip": "相邻窗口的重叠帧数（0 = 服务端默认）。只在设了 window_frames 时有意义，常用 124 + 22。"
-      },
-      "window_blend": {
-        "name": "分窗融合方式",
-        "tooltip": "auto / average / pin / warmup，可带参数，如 warmup:4:5 或 pin:carry。"
-      },
-      "window_rope": {
-        "name": "分窗 RoPE",
-        "tooltip": "local = 每个窗口时间轴重置（CLI 默认）；global = 连续时钟。"
-      },
-      "step_cache": {
-        "name": "步缓存",
-        "tooltip": "LiteCa 步缓存（tela 0.5.24，多步渲染 1.7–1.8 倍加速）。留空 = 不发送；以 options 项 step-cache=<值> 发出。"
-      },
-      "spark_topk": {
-        "name": "Spark top-k",
-        "tooltip": "Spark top-k 比例，0–0.95。0 = 不发送。"
       }
     },
     "outputs": {
