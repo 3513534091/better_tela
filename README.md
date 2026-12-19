@@ -181,10 +181,22 @@ up in `<models>/loras` (here `D:\AI\Tela\loras`). ComfyUI keeps its LoRAs elsewh
 | `mode` | `branch` | `branch` is required for INT4/NVFP4 checkpoints like ours; `fold` only for INT8/BF16 bases; `ref` is the CodecOPSD reference-row LoRA |
 
 When the graph runs it makes **the whole folder** available to tela: `D:\AI\Tela\loras` becomes a
-directory link to the ComfyUI loras directory (a symbolic link if the process may create one,
-otherwise a junction — same folder-link effect, no administrator rights required). No file is
-copied; all 33 files in the folder become visible to tela by bare filename. If `D:\AI\Tela\loras`
-already exists as a real directory it is renamed to `loras.old-<timestamp>` first (nothing lost).
+**directory link** to the ComfyUI loras directory — no file is copied, every LoRA in the folder is
+visible to tela by bare filename.
+
+- **symlink first, junction fallback.** On Windows a real symbolic link needs administrator rights
+  (or Developer Mode). The node tries `os.symlink(..., target_is_directory=True)` and, when that is
+  refused ("此操作需要管理员权限"), falls back to `mklink /J` — a *junction*, which needs no admin.
+  Both are directory links with the same effect: the folder is attached, nothing is duplicated.
+- **On this machine (v0.13.1):** `D:\AI\Tela\loras` is a `Junction` →
+  `D:\AI\AIGC_Models\loras`; all 33 files in it are visible through the link.
+- **Existing folder.** If `D:\AI\Tela\loras` is a plain directory it is renamed to
+  `loras.old-<timestamp>` first (nothing lost), then the link is created. If the link already points
+  at the same folder it is a no-op; if it points elsewhere only the link itself is replaced.
+- **One target folder only.** A `loras` directory can link to exactly one ComfyUI folder. All 24
+  LoRAs ComfyUI lists today live in `D:\AI\AIGC_Models\loras`, so that is fine; if H3 LoRAs are
+  later put in another ComfyUI LoRA directory, move them into that folder (or re-point the link).
+
 The node then outputs `<name>:<strength>:<mode>` for the first/last-frame node's `lora` socket.
 
 Only MiniMax-H3 LoRAs work with tela (SD/Wan/… LoRAs are different architectures — they will list
@@ -197,7 +209,7 @@ is present and is the one the 0.5.25 under-denoise warning asks for.
 cd ComfyUI/custom_nodes
 git clone https://github.com/3513534091/better_tela.git
 ```
-Restart ComfyUI. There is no `pip install` step: all four nodes use only the standard library, plus
+Restart ComfyUI. There is no `pip install` step: all five nodes use only the standard library, plus
 the `numpy` / `PIL` / `torch` that ComfyUI already ships.
 
 `tela serve` must be running for the render and save nodes (the duration node is pure arithmetic):
