@@ -12,8 +12,8 @@ Five small ComfyUI nodes for [`tela`](https://github.com/sfumato-ai/tela):
 3. **turn a duration in seconds into a frame count** — tela renders at 24 fps and only accepts
    `17*n+5` frames (5, 22, 39, 56, 73, 90, 107, 124, …);
 4. **release tela's VRAM with a button** — refuses while a job is rendering;
-5. **load a ComfyUI LoRA into tela** — hard-links it into tela's loras dir, outputs the spec for the
-   first/last-frame node's `lora` socket.
+5. **load a ComfyUI LoRA into tela** — links the whole ComfyUI loras folder to tela's loras dir,
+   outputs the spec for the first/last-frame node's `lora` socket.
 
 ## Why
 
@@ -180,9 +180,12 @@ up in `<models>/loras` (here `D:\AI\Tela\loras`). ComfyUI keeps its LoRAs elsewh
 | `strength` | 1.0 | 0–5 |
 | `mode` | `branch` | `branch` is required for INT4/NVFP4 checkpoints like ours; `fold` only for INT8/BF16 bases; `ref` is the CodecOPSD reference-row LoRA |
 
-When the graph runs it **hard-links** the chosen file into `D:\AI\Tela\loras\` (same volume, zero
-extra bytes — `nlink` becomes 2) or copies it across volumes, then outputs
-`<name>:<strength>:<mode>` for the first/last-frame node's `lora` socket.
+When the graph runs it makes **the whole folder** available to tela: `D:\AI\Tela\loras` becomes a
+directory link to the ComfyUI loras directory (a symbolic link if the process may create one,
+otherwise a junction — same folder-link effect, no administrator rights required). No file is
+copied; all 33 files in the folder become visible to tela by bare filename. If `D:\AI\Tela\loras`
+already exists as a real directory it is renamed to `loras.old-<timestamp>` first (nothing lost).
+The node then outputs `<name>:<strength>:<mode>` for the first/last-frame node's `lora` socket.
 
 Only MiniMax-H3 LoRAs work with tela (SD/Wan/… LoRAs are different architectures — they will list
 but tela cannot use them). On this machine `minimax_h3_fl2v_turbo_8step_v1.2_768p_comfyui_bf16.safetensors`

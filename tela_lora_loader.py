@@ -5,18 +5,22 @@ separator is rejected: "'lora' must be a bare model identifier without path
 separators"). tela then looks the name up in ``<models>/loras`` — with
 ``--models D:\\AI\\Tela`` that is ``D:\\AI\\Tela\\loras``.
 
-ComfyUI keeps its LoRAs elsewhere (on this machine ``D:\\AI\\AIGC_Models\\loras``
-plus the two Desktop folders). This node bridges the two: it picks the file
-from ComfyUI's loras list, hard-links it into tela's loras folder (same volume:
-zero extra bytes) or copies it (cross volume), and outputs the spec string
-``<name>:<strength>:<mode>`` for the first/last-frame node's ``lora`` socket.
+Rather than juggling one link per file, the whole ComfyUI LoRA folder is linked
+over: ``D:\\AI\\Tela\\loras`` becomes a directory link (symbolic link if the
+process is allowed to create one, otherwise a junction, which needs no admin)
+pointing at the ComfyUI loras directory. No bytes are duplicated and every LoRA
+in that folder is visible to tela by its bare filename.
+
+This node lists ComfyUI's LoRAs (folder_paths), ensures that folder link exists
+and outputs the spec string ``<name>:<strength>:<mode>`` for the first/last
+frame node's ``lora`` socket.
 """
 
 from __future__ import annotations
 
-import hashlib
 import os
-import shutil
+import subprocess
+import time
 
 try:  # Provided by ComfyUI at runtime.
     import folder_paths  # type: ignore
@@ -53,46 +57,63 @@ def tela_loras_dir(models_dir=None):
     return os.path.join(models_dir or DEFAULT_TELA_MODELS, "loras")
 
 
-def link_lora_into_tela(lora_name, models_dir=None):
-    """Make ComfyUI's LoRA visible to tela; return the bare name tela accepts.
+def _is_link(path):
+    """True for a symlink or a junction (directory reparse point)."""
+    try:
+        if os.path.islink(path):
+            return True
+        isj = getattr(os.path, "isjunction", None)
+        if isj is not None and isj(path):
+            return True
+    except OSError:
+        pass
+    return False
 
-    Hard link if possible (same volume, zero extra bytes), else copy.
-    A different file that already owns the target name is NOT overwritten: the
-    new one is linked under a ``bt_<hash>_`` name instead.
+
+def _create_junction(link, target):
+    """Directory junction via `mklink /J` — works without administrator rights."""
+    r = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", link, target],
+        capture_output=True, text=True, errors="replace",
+    )
+    if r.returncode != 0 or not os.path.isdir(link):
+        raise OSError(f"mklink /J failed ({r.returncode}): {(r.stdout or '')}{(r.stderr or '')}")
+
+
+def ensure_tela_loras_link(source_dir, models_dir=None):
+    """Point tela's loras folder at ``source_dir`` (a directory link). Returns the link path.
+
+    * already a link to the same folder -> no-op
+    * a link to somewhere else      -> the link itself is replaced (target untouched)
+    * a plain directory             -> renamed to ``loras.old-<timestamp>`` first, so
+                                      nothing is lost, then the link is created
     """
-    if folder_paths is None:
-        raise RuntimeError("Better Tela Load LoRA: folder_paths 不可用（只能在 ComfyUI 里用）")
-    src = folder_paths.get_full_path("loras", lora_name)
-    if not src or not os.path.isfile(src):
-        raise FileNotFoundError(f"Better Tela Load LoRA: ComfyUI 里找不到 {lora_name!r}")
+    link = tela_loras_dir(models_dir)
+    src = os.path.abspath(source_dir)
+    if not os.path.isdir(src):
+        raise FileNotFoundError(f"Better Tela Load LoRA: ComfyUI loras 目录不存在: {src}")
+    os.makedirs(os.path.dirname(link) or ".", exist_ok=True)
 
-    dest_dir = tela_loras_dir(models_dir)
-    os.makedirs(dest_dir, exist_ok=True)
-
-    name = os.path.basename(src)          # HTTP wants no path separators
-    dest = os.path.join(dest_dir, name)
-    if os.path.exists(dest):
-        try:
-            if os.path.samefile(src, dest):
-                return name
-        except OSError:
-            pass
-        digest = hashlib.sha1(os.path.abspath(src).lower().encode("utf-8")).hexdigest()[:8]
-        name = f"bt_{digest}_{name}"
-        dest = os.path.join(dest_dir, name)
-        if os.path.exists(dest):
+    if os.path.lexists(link):
+        if _is_link(link):
             try:
-                if os.path.samefile(src, dest):
-                    return name
+                if os.path.isdir(link) and os.path.samefile(link, src):
+                    return link
             except OSError:
                 pass
-            raise RuntimeError(f"Better Tela Load LoRA: tela loras 目录里已有同名文件 {dest}")
+            # points somewhere else: remove the link only (never its target)
+            os.rmdir(link) if os.path.isdir(link) else os.remove(link)
+        elif os.path.isdir(link):
+            backup = f"{link}.old-{time.strftime('%Y%m%d-%H%M%S')}"
+            os.rename(link, backup)
+        else:
+            os.remove(link)
 
     try:
-        os.link(src, dest)        # same volume -> hard link, zero extra bytes
+        os.symlink(src, link, target_is_directory=True)
     except OSError:
-        shutil.copy2(src, dest)   # cross volume -> copy
-    return name
+        _create_junction(link, src)   # no admin -> junction, same folder-link effect
+    return link
 
 
 class BetterTelaLoraLoader:
@@ -120,8 +141,11 @@ class BetterTelaLoraLoader:
             )
         if mode not in MODES:
             raise ValueError(f"Better Tela Load LoRA: mode 必须是 {MODES} 之一，得到 {mode!r}")
-        name = link_lora_into_tela(lora_name)
-        return (f"{name}:{float(strength):g}:{mode}",)
+        src = folder_paths.get_full_path("loras", lora_name)
+        if not src or not os.path.isfile(src):
+            raise FileNotFoundError(f"Better Tela Load LoRA: ComfyUI 里找不到 {lora_name!r}")
+        ensure_tela_loras_link(os.path.dirname(os.path.abspath(src)))
+        return (f"{os.path.basename(src)}:{float(strength):g}:{mode}",)
 
 
 NODE_CLASS_MAPPINGS = {NODE_ID: BetterTelaLoraLoader}
@@ -131,7 +155,7 @@ __all__ = [
     "NODE_CLASS_MAPPINGS",
     "NODE_DISPLAY_NAME_MAPPINGS",
     "lora_names",
-    "link_lora_into_tela",
+    "ensure_tela_loras_link",
     "BetterTelaLoraLoader",
     "MODES",
     "NODE_ID",

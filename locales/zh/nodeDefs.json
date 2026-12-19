@@ -111,7 +111,7 @@
   },
   "BetterTelaLoraLoader": {
     "display_name": "加载 LoRA（Better Tela）",
-    "description": "从 ComfyUI 的 LoRA 列表里选一个，硬链接（同盘零额外占用）或复制到 tela 的 loras 目录，输出给「首尾帧视频」节点 lora 输入的标识符。tela 的 HTTP 只收裸文件名（不能带路径）；NVFP4 基座请用 branch。",
+    "description": "从 ComfyUI 的 LoRA 列表里选一个，把 tela 的 loras 目录做成指向 ComfyUI loras 目录的目录链接（符号链接；无管理员权限时用 junction，不复制文件），并输出给「首尾帧视频」节点 lora 输入的标识符。tela 的 HTTP 只收裸文件名（不能带路径）；NVFP4 基座请用 branch。",
     "inputs": {
       "lora_name": {
         "name": "LoRA",
