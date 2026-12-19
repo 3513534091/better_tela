@@ -6,8 +6,10 @@ also accepts ``first_frame`` and ``last_frame``, but nothing in ComfyUI surfaces
 them -- an image has to be shipped as a **data URI**, and it only works on the
 FL2VA checkpoint.  This node closes that gap:
 
-    first_frame 鈹€鈹?                 鈹溾攢鈻?POST /v1/videos 鈹€鈻?poll 鈹€鈻?GET .../content 鈹€鈻?output/ + preview
-    last_frame  鈹€鈹?
+    first_frame ─┐
+                 ├─▶ POST /v1/videos ─▶ poll ─▶ GET .../content ─▶ output/ + preview
+    last_frame  ─┘
+
 What the two images mean (they are *not* reference images):
 
 * ``first_frame`` only  -> image-to-video: frame 0 is exactly this picture.
@@ -71,6 +73,10 @@ RETRY_BACKOFF_MAX_S = 2.0
 # --------------------------------------------------------------------------- #
 # HTTP
 # --------------------------------------------------------------------------- #
+class TelaUnreachable(RuntimeError):
+    """tela serve did not accept a connection within the retry budget."""
+
+
 def _http_request(url, method="GET", body=None, content_type=None, timeout=900,
                   retry_budget_s=0.0):
     headers = {}
@@ -93,9 +99,9 @@ def _http_request(url, method="GET", body=None, content_type=None, timeout=900,
             remaining_s = deadline - time.monotonic()
             if remaining_s <= 0.0:
                 reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-                raise RuntimeError(
+                raise TelaUnreachable(
                     f"{DISPLAY_NAME}: tela serve unreachable at {url}: {reason}. "
-                    f"Start it with D:\\Tela\\鍚姩Tela.bat and check /health."
+                    f"Start it with D:\\Tela\\启动Tela.bat and check /health."
                 ) from exc
             time.sleep(min(delay_s, remaining_s))
             delay_s = min(delay_s * 2.0, RETRY_BACKOFF_MAX_S)
@@ -413,10 +419,20 @@ def render_first_last_video(prompt, width=512, height=768, frames=22, seed=0,
                 _delete_job(base, job_id)
                 raise RuntimeError(
                     f"{DISPLAY_NAME}: job {job_id} still {job.get('status')} after "
-                    f"{timeout_s}s; it was cancelled on the server."
+                    f"{timeout_s}s. The clip may keep running in tela; its output would "
+                    f"be %TEMP%\\tela_serve_*\\vid_{job_id}.mp4."
                 )
             time.sleep(float(poll_interval_s))
-            job = _json_request(f"{base}/v1/videos/{job_id}", retry_budget_s=RETRY_BUDGET_S)
+            try:
+                job = _json_request(f"{base}/v1/videos/{job_id}",
+                                    retry_budget_s=RETRY_BUDGET_S)
+            except TelaUnreachable:
+                # tela can stop accepting connections for a while under render load
+                # (observed 2026-12-19: 30 s of refused connections during a
+                # 960x1280 / 124-frame job while the process was very much alive).
+                # The job is still running -- keep polling until the overall deadline
+                # instead of failing the node and orphaning the render.
+                continue
             _safe(progress, job)
 
         if job.get("status") != "completed":

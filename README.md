@@ -78,6 +78,13 @@ no-op, so the render helper still works from a plain script.
 **Verified against tela 0.5.25 (2026-12-19):** a real render with `sampler=res_multistep` and the
 default `steps=20` succeeded, and `lora=none` via `options` succeeded.
 
+**Polling survives a temporarily unreachable tela.** During a 960×1280 / 124-frame job on
+2026-12-19 the serve refused connections for about 30 s while the process was alive and the
+render kept going. The poll loop now treats `TelaUnreachable` as transient: it keeps retrying
+until `timeout_s` instead of failing the node and orphaning the job. If the server really is
+gone the node fails at `timeout_s` with a message pointing at
+`%TEMP%\tela_serve_*\vid_<job_id>.mp4`.
+
 ## Node 2 — `Better Tela Save Video`
 
 Category `better_tela`. `TelaVideoRender` hands back a plain **string** holding the path of a
