@@ -21,7 +21,7 @@
         "tooltip": "Fix it to compare runs; pair it with control-after-generate."
       },
       "steps": {
-        "tooltip": "6 suits drafts; 10-16 for a final. Steps do not decide how much motion you get."
+        "tooltip": "Default 20. tela 0.5.25 warns that ~6 steps with no LoRA comes out under-denoised; 20-30 is the range it suggests (less with a turbo/distilled LoRA)."
       },
       "cfg": {
         "tooltip": "0 = do not send the field at all, letting the server use its own default."
@@ -85,6 +85,27 @@
       },
       "timeout_s": {
         "tooltip": "Cancel the job if it is still running after this; the server-side entry is deleted too."
+      },
+      "lora": {
+        "tooltip": "Per-request LoRA (tela 0.5.23+). Empty = keep the server startup state; \"none\" unloads it; otherwise <file.safetensors>[:strength[:branch|fold|ref]]. The node sends lora=none first, then lora=<spec>."
+      },
+      "extra_options": {
+        "tooltip": "Raw options lines, one per line (e.g. lora=... or step-cache=tea). Sent straight through as the JSON options array."
+      },
+      "window_overlap": {
+        "tooltip": "Overlap between windows in frames (0 = server default). Only meaningful together with window_frames; the usual pair is 124 frames + 22 overlap."
+      },
+      "window_blend": {
+        "tooltip": "How overlapping frames blend: auto / average / pin / warmup, optionally parameterised such as warmup:4:5 or pin:carry."
+      },
+      "window_rope": {
+        "tooltip": "local = time resets per window (CLI default); global = one continuous clock."
+      },
+      "step_cache": {
+        "tooltip": "LiteCa step cache (tela 0.5.24, 1.7-1.8x faster multistep). Empty = do not send it; sent as options entry step-cache=<v>."
+      },
+      "spark_topk": {
+        "tooltip": "Spark top-k fraction, 0-0.95. 0 = do not send it."
       }
     },
     "outputs": {

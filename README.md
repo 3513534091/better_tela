@@ -48,8 +48,8 @@ different feature: they preserve identity or material and leave the composition 
 | `prompt` | — | what happens *between* the frames |
 | `width` / `height` | 512 / 768 | must be multiples of 32; the node says so and suggests the nearest legal size |
 | `frames` | 22 | tela rounds up to `17*n+5` (5, 22, 39, 56, 73, 90, 107, 124, …) |
-| `seed` / `steps` / `cfg` | 0 / 6 / 0.0 | `cfg = 0` means "leave it to the server" |
-| `sampler` | `euler` | `euler` · `lcm` · `piflow`. `pika_6` is CLI-only — HTTP rejects it |
+| `seed` / `steps` / `cfg` | 0 / 20 / 0.0 | steps default 20: tela 0.5.25 warns that ~6 steps with no LoRA comes out under-denoised and suggests 20–30 (less with a turbo/distilled LoRA). `cfg = 0` means "leave it to the server" |
+| `sampler` | `euler` | ten samplers as of tela 0.5.25: `euler` · `lcm` · `piflow` · `res_multistep` · `res_2s` · `er_sde` · `euler_ancestral` · `dpmpp_2m` · `dpmpp_2m_sde` · `dpmpp_3m_sde`. `pika_6` is not offered |
 | `audio` | `none` | `none` (silent) or `generate` (synthesise a track). **`forced` is not offered**: it means "reuse the sound inside the input clip", and two still frames carry no sound, so tela answers *"the render needs the clip's sound (forced audio)"*. Need a clip's own audio preserved? Use a reference video with tela's `TelaVideoRender` |
 | `first_frame` / `last_frame` | — | IMAGE; encoded to PNG data URI for you |
 | `prompt_neg` | — | sent as `prompt_neg`; the key is **not** `negative_prompt` |
@@ -70,15 +70,22 @@ ComfyUI's progress bar (`comfy.utils.ProgressBar`, which throttles to 100 ms / 0
 `%` on the node the whole way through a long render. Outside ComfyUI the reporting degrades to a
 no-op, so the render helper still works from a plain script.
 
-**Advanced inputs:** nine knobs sit behind the node's Advanced toggle so the default view stays
-short — `shift`, `knots`, `spark`, plus the tela 0.5.20 passthroughs below.
+**Advanced inputs:** sixteen knobs sit behind the node's Advanced toggle so the default view stays
+short — `shift`, `knots`, `spark`, the tela 0.5.20 passthroughs, and the 0.5.25 additions below.
 
 | Advanced input | Default | What it does |
 |---|---|---|
 | `window_frames` | 0 = off | renders the clip in constant-VRAM windows of this many frames (snapped to `17n+5`, min 39) instead of one pass — the lever for long clips that would otherwise swap |
+| `window_overlap` | 0 | overlap frames between neighbouring windows; pair with `window_frames`, e.g. 124 + 22 |
+| `window_blend` | empty | `auto` / `average` / `pin` / `warmup`, optionally parameterised: `warmup:4:5`, `pin:carry` |
+| `window_rope` | empty | `local` (time resets per window) / `global` (one continuous clock) |
 | `spark_reblock_reuse` | `auto` | Spark reblock reuse; `auto` = don't send the key at all |
+| `spark_topk` | 0 = omit | Spark top-k fraction 0–0.95 (sent as `spark-topk`) |
 | `keyframe_until` | 0 = no limit | how far into the clip the keyframes keep steering before the model is let go |
 | `pins` | empty | keyframe pins, e.g. `f0,none,...`; empty = omit |
+| `lora` | empty | per-request LoRA (tela 0.5.23+). Empty = keep the server's startup state; `none` unloads it; otherwise `<file.safetensors>[:strength[:branch\|fold\|ref]]`. The node sends `lora=none` first, then `lora=<spec>` in `options` |
+| `step_cache` | empty | LiteCa step cache (tela 0.5.24, 1.7–1.8× faster multistep): `off` · `reuse` · `tea` · `taylor` · `reuse+tea` · `reuse+taylor`; sent as `step-cache=<v>` in `options` |
+| `extra_options` | empty | raw `options` lines, one per line — the escape hatch for anything not covered above |
 | `crf` | -1 = server default (16) | x264 CRF 0–51; higher = smaller and rougher |
 | `pix_fmt` | `default` | `yuv444p` keeps more chroma than `yuv420p` |
 
@@ -86,8 +93,13 @@ Every one of them has a "leave it alone" default, so nothing silently overrides 
 setting. Measured on this machine (128×96, 5 frames, 1 step): `crf=51` alone cut the file from
 3235 to 1746 bytes, `pix_fmt=yuv444p` alone changed the stream to yuv444p — both effects verified
 independently. `window_frames=39` was accepted and rendered 39 frames end to end, but 39 frames is a
-single window, so the **multi-window** path is still unverified: proving it needs a long clip plus
-`window_overlap`/`window_blend`, which are not exposed here yet.
+single window, so the **multi-window** path is still unverified: proving it needs a long clip.
+
+**Verified against tela 0.5.25 (2026-12-19):** a real render with `sampler=res_multistep` and the
+new default `steps=20` succeeded, `lora=none` via `options` succeeded, and these keys were accepted
+(both spellings): `window_overlap` / `window-overlap`, `window_blend`, `window_rope`, `spark_topk` /
+`spark-topk`, `options: ["step-cache=tea"]`. Acceptance (202) is not the same as effect for the
+window/topk knobs — no multi-window or step-cache benchmark was run yet.
 
 ## Node 2 — `Better Tela Save Video`
 

@@ -1,4 +1,4 @@
-"""better_tela 鈥?first/last-frame video generation against a running ``tela serve``.
+"""better_tela — first/last-frame video generation against a running ``tela serve``.
 
 The official ComfyUI nodes only expose ``prompt / size / frames / seed / audio /
 model / quant / steps / cfg / input_reference``.  Since tela 0.5.18 the HTTP API
@@ -41,7 +41,10 @@ DEFAULT_SERVER_URL = "http://127.0.0.1:8765"
 DEFAULT_MODEL = "minimax-h3-fl2va-nvfp4.safetensors"
 DEFAULT_PREFIX = "better_tela/fl2v"
 
-SAMPLERS = ("euler", "lcm", "piflow")
+#: The ten samplers tela 0.5.25 accepts over HTTP (the same list the official
+#: TelaAdvancedOptions node offers). Before 0.5.25 only euler/lcm/piflow worked.
+SAMPLERS = ("euler", "lcm", "piflow", "res_multistep", "res_2s", "er_sde",
+            "euler_ancestral", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde")
 #: ``forced`` ("reuse the sound already inside the input clip") is deliberately
 #: absent: this node feeds tela two still images, which carry no sound, so tela
 #: answers "the render needs the clip's sound (forced audio)". Offering a value
@@ -52,6 +55,13 @@ SPARK_MODES = ("auto", "on", "off")
 #: which is the only honest default when the server-side default is unknown.
 TRISTATE = ("auto", "on", "off")
 PIX_FMTS = ("default", "yuv420p", "yuv444p")
+#: tela 0.5.24's LiteCa step cache; "" = do not send the option.
+STEP_CACHES = ("", "off", "reuse", "tea", "taylor", "reuse+tea", "reuse+taylor")
+WINDOW_ROPES = ("", "local", "global")
+
+#: tela 0.5.25 warns that <=6 steps without a LoRA comes out under-denoised and
+#: suggests 20-30. 20 is the new default; raise it if you have no distilled LoRA.
+DEFAULT_STEPS = 20
 
 RETRY_BUDGET_S = 30.0
 RETRY_BACKOFF_INITIAL_S = 0.25
@@ -164,7 +174,9 @@ def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
                   first_frame_uri=None, last_frame_uri=None, cfg=0.0,
                   prompt_neg="", model=DEFAULT_MODEL, shift="", knots="",
                   spark="auto", window_frames=0, spark_reblock_reuse="auto",
-                  keyframe_until=0.0, pins="", crf=-1, pix_fmt="default"):
+                  keyframe_until=0.0, pins="", crf=-1, pix_fmt="default",
+                  lora="", extra_options="", window_overlap=0, window_blend="",
+                  window_rope="", step_cache="", spark_topk=0.0):
     """Assemble the JSON body for ``POST /v1/videos``.
 
     Only keys the server actually understands are emitted -- anything unknown
@@ -201,6 +213,20 @@ def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
     window_frames = int(window_frames)
     if window_frames < 0:
         raise ValueError(f"{DISPLAY_NAME}: window_frames must be >= 0, got {window_frames}")
+    window_overlap = int(window_overlap)
+    if window_overlap < 0:
+        raise ValueError(f"{DISPLAY_NAME}: window_overlap must be >= 0, got {window_overlap}")
+    if window_rope not in WINDOW_ROPES:
+        raise ValueError(
+            f"{DISPLAY_NAME}: window_rope must be one of {WINDOW_ROPES}, got {window_rope!r}"
+        )
+    if step_cache not in STEP_CACHES:
+        raise ValueError(
+            f"{DISPLAY_NAME}: step_cache must be one of {STEP_CACHES}, got {step_cache!r}"
+        )
+    spark_topk = float(spark_topk)
+    if not 0.0 <= spark_topk <= 0.95:
+        raise ValueError(f"{DISPLAY_NAME}: spark_topk must be 0..0.95, got {spark_topk}")
     keyframe_until = float(keyframe_until)
     if not 0.0 <= keyframe_until <= 1.0:
         raise ValueError(
@@ -253,6 +279,41 @@ def build_payload(prompt, width, height, frames, seed, steps, sampler, audio,
         payload["crf"] = int(crf)
     if pix_fmt != "default":
         payload["pix_fmt"] = pix_fmt
+
+    # --- 0.5.25 additions -------------------------------------------------- #
+    # window triplet (window_frames above is the first of the four)
+    if window_overlap > 0:
+        payload["window_overlap"] = window_overlap
+    if window_blend and str(window_blend).strip():
+        # e.g. "auto", "average", "pin", "warmup:4:5" -- free-form string on
+        # purpose: the parameterised forms are part of the CLI grammar.
+        payload["window_blend"] = str(window_blend).strip()
+    if window_rope.strip():
+        payload["window_rope"] = window_rope.strip()
+    if spark_topk > 0.0:
+        # the official Advanced node sends this hyphenated key at top level
+        payload["spark-topk"] = spark_topk
+
+    # Per-request `options` list: this is where LoRA switching and step-cache
+    # live (tela 0.5.23+). Startup --lora persists, so to use a different LoRA
+    # we must send lora=none first and the new spec second.
+    options = []
+    if lora and str(lora).strip():
+        spec = str(lora).strip()
+        if spec.lower() != "none":
+            options.append("lora=none")
+            options.append("lora=" + spec)
+        else:
+            options.append("lora=none")
+    if step_cache:
+        options.append("step-cache=" + step_cache)
+    if extra_options and str(extra_options).strip():
+        for line in str(extra_options).splitlines():
+            s = line.strip()
+            if s and s not in options:
+                options.append(s)
+    if options:
+        payload["options"] = options
     return payload
 
 
@@ -307,14 +368,17 @@ class _TelaProgress:
 # render
 # --------------------------------------------------------------------------- #
 def render_first_last_video(prompt, width=512, height=768, frames=22, seed=0,
-                            steps=6, cfg=0.0, sampler="euler", audio="none",
+                            steps=DEFAULT_STEPS, cfg=0.0, sampler="euler", audio="none",
                             first_frame=None, last_frame=None, prompt_neg="",
                             model=DEFAULT_MODEL, shift="12/3", knots="",
                             spark="auto", filename_prefix=DEFAULT_PREFIX,
                             server_url=DEFAULT_SERVER_URL, poll_interval_s=0.5,
                             timeout_s=1800, progress=None, window_frames=0,
                             spark_reblock_reuse="auto", keyframe_until=0.0,
-                            pins="", crf=-1, pix_fmt="default"):
+                            pins="", crf=-1, pix_fmt="default",
+                            lora="", extra_options="", window_overlap=0,
+                            window_blend="", window_rope="", step_cache="",
+                            spark_topk=0.0):
     """Queue one FL2VA job, wait for it, save the MP4 and return a result dict."""
     base = (server_url or DEFAULT_SERVER_URL).rstrip("/")
     deadline = time.monotonic() + float(timeout_s)
@@ -327,6 +391,9 @@ def render_first_last_video(prompt, width=512, height=768, frames=22, seed=0,
         spark=spark, window_frames=window_frames,
         spark_reblock_reuse=spark_reblock_reuse, keyframe_until=keyframe_until,
         pins=pins, crf=crf, pix_fmt=pix_fmt,
+        lora=lora, extra_options=extra_options, window_overlap=window_overlap,
+        window_blend=window_blend, window_rope=window_rope,
+        step_cache=step_cache, spark_topk=spark_topk,
     )
     if "first_frame" not in payload and "last_frame" not in payload:
         # Not an error -- FL2VA still does plain text-to-video -- but it is
@@ -430,6 +497,25 @@ _INPUT_HELP = {
            "means smaller and rougher.",
     "pix_fmt": "default = leave it to the server. yuv444p keeps more chroma than "
                "yuv420p at a larger file size.",
+    "steps": "Default 20. tela 0.5.25 warns that ~6 steps with no LoRA comes out "
+             "under-denoised; 20-30 is the range it suggests (less with a turbo/"
+             "distilled LoRA).",
+    "lora": "Per-request LoRA (tela 0.5.23+). Leave empty to keep the server's "
+            "startup state. \"none\" unloads it. Otherwise give spec "
+            "<file.safetensors>[:strength[:branch|fold|ref]] -- the node sends "
+            "lora=none first, then lora=<spec>.",
+    "extra_options": "Raw `options` lines (one per line), e.g. lora=... or "
+                     "step-cache=tea. Passed straight through as the JSON "
+                     "`options` array.",
+    "window_overlap": "Overlap between windows in frames (0 = server default). "
+                      "Only meaningful together with window_frames, e.g. 124 + 22.",
+    "window_blend": "How overlapping frames are blended: auto / average / pin / "
+                    "warmup, optionally parameterised, e.g. warmup:4:5 or pin:carry.",
+    "window_rope": "local = time resets per window (default on the CLI); "
+                   "global = one continuous clock.",
+    "step_cache": "LiteCa step cache (tela 0.5.24, 1.7-1.8x faster multistep). "
+                  "Empty = don't send it. Sent as options entry step-cache=<v>.",
+    "spark_topk": "Spark top-k fraction, 0-0.95. 0 = don't send it.",
 }
 
 
@@ -464,7 +550,8 @@ def _build_v3_node():
                                  tooltip=_INPUT_HELP["frames"]),
                     io.Int.Input("seed", default=0, min=0, max=0xFFFFFFFF,
                                  control_after_generate=True),
-                    io.Int.Input("steps", default=6, min=1, max=100),
+                    io.Int.Input("steps", default=DEFAULT_STEPS, min=1, max=100,
+                                 tooltip=_INPUT_HELP["steps"]),
                     io.Float.Input("cfg", default=0.0, min=0.0, max=20.0, step=0.1,
                                    tooltip=_INPUT_HELP["cfg"]),
                     io.Combo.Input("sampler", options=list(SAMPLERS), default="euler"),
@@ -498,6 +585,24 @@ def _build_v3_node():
                                  tooltip=_INPUT_HELP["crf"]),
                     io.Combo.Input("pix_fmt", options=list(PIX_FMTS), default="default", **adv,
                                    tooltip=_INPUT_HELP["pix_fmt"]),
+                    # --- 0.5.25 additions (all advanced) ---------------------- #
+                    io.String.Input("lora", default="", **adv,
+                                    tooltip=_INPUT_HELP["lora"]),
+                    io.String.Input("extra_options", multiline=True, default="", **adv,
+                                    tooltip=_INPUT_HELP["extra_options"]),
+                    io.Int.Input("window_overlap", default=0, min=0, max=128, step=1, **adv,
+                                 tooltip=_INPUT_HELP["window_overlap"]),
+                    io.String.Input("window_blend", default="", **adv,
+                                    tooltip=_INPUT_HELP["window_blend"]),
+                    io.Combo.Input("window_rope", options=list(WINDOW_ROPES),
+                                   default="", **adv,
+                                   tooltip=_INPUT_HELP["window_rope"]),
+                    io.Combo.Input("step_cache", options=list(STEP_CACHES),
+                                   default="", **adv,
+                                   tooltip=_INPUT_HELP["step_cache"]),
+                    io.Float.Input("spark_topk", default=0.0, min=0.0, max=0.95,
+                                   step=0.05, **adv,
+                                   tooltip=_INPUT_HELP["spark_topk"]),
                     io.String.Input("filename_prefix", default=DEFAULT_PREFIX, **opt,
                                     tooltip=_INPUT_HELP["filename_prefix"]),
                     io.Float.Input("poll_interval_s", default=0.5, min=0.1, max=10.0,
@@ -511,11 +616,14 @@ def _build_v3_node():
 
         @classmethod
         def execute(cls, server_url=DEFAULT_SERVER_URL, prompt="", width=512, height=768,
-                    frames=22, seed=0, steps=6, cfg=0.0, sampler="euler", audio="none",
+                    frames=22, seed=0, steps=DEFAULT_STEPS, cfg=0.0, sampler="euler",
+                    audio="none",
                     first_frame=None, last_frame=None, prompt_neg="",
                     model=DEFAULT_MODEL, shift="12/3", knots="", spark="auto",
                     window_frames=0, spark_reblock_reuse="auto", keyframe_until=0.0,
                     pins="", crf=-1, pix_fmt="default",
+                    lora="", extra_options="", window_overlap=0, window_blend="",
+                    window_rope="", step_cache="", spark_topk=0.0,
                     filename_prefix=DEFAULT_PREFIX, poll_interval_s=0.5, timeout_s=1800):
             bar = _TelaProgress()
             res = render_first_last_video(
@@ -525,6 +633,9 @@ def _build_v3_node():
                 model=model, shift=shift, knots=knots, spark=spark,
                 window_frames=window_frames, spark_reblock_reuse=spark_reblock_reuse,
                 keyframe_until=keyframe_until, pins=pins, crf=crf, pix_fmt=pix_fmt,
+                lora=lora, extra_options=extra_options, window_overlap=window_overlap,
+                window_blend=window_blend, window_rope=window_rope,
+                step_cache=step_cache, spark_topk=spark_topk,
                 filename_prefix=filename_prefix, server_url=server_url,
                 poll_interval_s=poll_interval_s, timeout_s=timeout_s,
                 progress=bar,
@@ -541,7 +652,7 @@ def _build_v3_node():
 
 
 # --------------------------------------------------------------------------- #
-# Legacy node (INPUT_TYPES) 鈥?fallback for older ComfyUI builds.
+# Legacy node (INPUT_TYPES) — fallback for older ComfyUI builds.
 # --------------------------------------------------------------------------- #
 class TelaFirstLastFrameVideoLegacy:
     @classmethod
@@ -554,7 +665,7 @@ class TelaFirstLastFrameVideoLegacy:
                 "height": ("INT", {"default": 768, "min": 32, "max": 4096, "step": 32}),
                 "frames": ("INT", {"default": 22, "min": 5, "max": 1024}),
                 "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFF}),
-                "steps": ("INT", {"default": 6, "min": 1, "max": 100}),
+                "steps": ("INT", {"default": DEFAULT_STEPS, "min": 1, "max": 100}),
                 "cfg": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 20.0, "step": 0.1}),
                 "sampler": (list(SAMPLERS), {"default": "euler"}),
                 "audio": (list(AUDIO_MODES), {"default": "none"}),
@@ -574,6 +685,14 @@ class TelaFirstLastFrameVideoLegacy:
                 "pins": ("STRING", {"default": "", "advanced": True}),
                 "crf": ("INT", {"default": -1, "min": -1, "max": 51, "advanced": True}),
                 "pix_fmt": (list(PIX_FMTS), {"default": "default", "advanced": True}),
+                "lora": ("STRING", {"default": "", "advanced": True}),
+                "extra_options": ("STRING", {"multiline": True, "default": "", "advanced": True}),
+                "window_overlap": ("INT", {"default": 0, "min": 0, "max": 128, "advanced": True}),
+                "window_blend": ("STRING", {"default": "", "advanced": True}),
+                "window_rope": (list(WINDOW_ROPES), {"default": "", "advanced": True}),
+                "step_cache": (list(STEP_CACHES), {"default": "", "advanced": True}),
+                "spark_topk": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 0.95,
+                                         "step": 0.05, "advanced": True}),
                 "filename_prefix": ("STRING", {"default": DEFAULT_PREFIX}),
                 "poll_interval_s": ("FLOAT", {"default": 0.5, "min": 0.1, "max": 10.0, "step": 0.1}),
                 "timeout_s": ("INT", {"default": 1800, "min": 30, "max": 86400}),
@@ -587,11 +706,14 @@ class TelaFirstLastFrameVideoLegacy:
     CATEGORY = NODE_CATEGORY
 
     def render(self, server_url=DEFAULT_SERVER_URL, prompt="", width=512, height=768,
-               frames=22, seed=0, steps=6, cfg=0.0, sampler="euler", audio="none",
+               frames=22, seed=0, steps=DEFAULT_STEPS, cfg=0.0, sampler="euler",
+               audio="none",
                first_frame=None, last_frame=None, prompt_neg="",
                model=DEFAULT_MODEL, shift="12/3", knots="", spark="auto",
                window_frames=0, spark_reblock_reuse="auto", keyframe_until=0.0,
                pins="", crf=-1, pix_fmt="default",
+               lora="", extra_options="", window_overlap=0, window_blend="",
+               window_rope="", step_cache="", spark_topk=0.0,
                filename_prefix=DEFAULT_PREFIX, poll_interval_s=0.5, timeout_s=1800):
         bar = _TelaProgress()
         res = render_first_last_video(
@@ -601,6 +723,9 @@ class TelaFirstLastFrameVideoLegacy:
             model=model, shift=shift, knots=knots, spark=spark,
             window_frames=window_frames, spark_reblock_reuse=spark_reblock_reuse,
             keyframe_until=keyframe_until, pins=pins, crf=crf, pix_fmt=pix_fmt,
+            lora=lora, extra_options=extra_options, window_overlap=window_overlap,
+            window_blend=window_blend, window_rope=window_rope,
+            step_cache=step_cache, spark_topk=spark_topk,
             filename_prefix=filename_prefix, server_url=server_url,
             poll_interval_s=poll_interval_s, timeout_s=timeout_s,
             progress=bar,

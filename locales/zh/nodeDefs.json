@@ -29,7 +29,7 @@
       },
       "steps": {
         "name": "步数",
-        "tooltip": "6 步适合试构图；出片一般 10–16。步数不决定画面动多少。"
+        "tooltip": "默认 20。tela 0.5.25 警告：6 步左右且不用 LoRA 会欠去噪，建议 20–30（有 turbo/distilled LoRA 可少些）。"
       },
       "cfg": {
         "name": "CFG",
@@ -106,6 +106,34 @@
       "timeout_s": {
         "name": "超时",
         "tooltip": "超过这个时间就取消任务，服务端上的那条也会一起删掉。"
+      },
+      "lora": {
+        "name": "LoRA",
+        "tooltip": "按请求使用 LoRA（tela 0.5.23+）。留空 = 保持服务端启动时的状态；填 none = 卸载；否则写 <文件.safetensors>[:强度[:branch|fold|ref]]。节点会先发 lora=none 再发 lora=<值>。"
+      },
+      "extra_options": {
+        "name": "额外 options",
+        "tooltip": "原样透传的 options 行，每行一条（如 lora=... 或 step-cache=tea），最终作为 JSON 的 options 数组。"
+      },
+      "window_overlap": {
+        "name": "分窗重叠帧",
+        "tooltip": "相邻窗口的重叠帧数（0 = 服务端默认）。只在设了 window_frames 时有意义，常用 124 + 22。"
+      },
+      "window_blend": {
+        "name": "分窗融合方式",
+        "tooltip": "auto / average / pin / warmup，可带参数，如 warmup:4:5 或 pin:carry。"
+      },
+      "window_rope": {
+        "name": "分窗 RoPE",
+        "tooltip": "local = 每个窗口时间轴重置（CLI 默认）；global = 连续时钟。"
+      },
+      "step_cache": {
+        "name": "步缓存",
+        "tooltip": "LiteCa 步缓存（tela 0.5.24，多步渲染 1.7–1.8 倍加速）。留空 = 不发送；以 options 项 step-cache=<值> 发出。"
+      },
+      "spark_topk": {
+        "name": "Spark top-k",
+        "tooltip": "Spark top-k 比例，0–0.95。0 = 不发送。"
       }
     },
     "outputs": {
